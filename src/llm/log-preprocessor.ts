@@ -15,6 +15,13 @@ export interface LogPattern {
   firstSeen: Date;
   lastSeen: Date;
   sampleMessages: string[];
+  /**
+   * sampleMessages[0] con emails/tokens/números de tarjeta enmascarados — lo único derivado de
+   * un mensaje crudo que efectivamente sale del sistema (ver prompt.ts). `template` ya enmascara
+   * esto y más (UUIDs, IPs, números genéricos), pero solo sirve para agrupar: no se manda tal
+   * cual porque pierde el detalle que le da contexto real al LLM.
+   */
+  maskedSample: string;
 }
 
 const LEVEL_SEVERITY: Record<string, number> = {
@@ -33,6 +40,7 @@ const ISO_TIMESTAMP_RE = /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-
 const IP_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const LONG_HEX_RE = /\b[0-9a-f]{12,}\b/gi;
 const NUM_RE = /\b\d+\b/g;
+const CARD_RE = /\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{1,4}\b/g;
 
 export class LogPreprocessor {
   normalize(message: string): string {
@@ -47,8 +55,17 @@ export class LogPreprocessor {
       .replace(/\s+/g, ' ');
   }
 
+  /**
+   * A diferencia de `normalize` (agrupa: enmascara todo lo variable, incluido lo inofensivo como
+   * UUIDs/IPs/números), esto solo cubre lo que ARCHITECTURE.md promete enmascarar por privacidad
+   * antes de salir del sistema. Se aplica solo al ejemplo que viaja al LLM (ver prompt.ts).
+   */
+  maskSensitive(message: string): string {
+    return message.replace(EMAIL_RE, '<email>').replace(CARD_RE, '<card>').replace(LONG_HEX_RE, '<token>');
+  }
+
   buildPatterns(logs: RawLogForAnalysis[], maxPatterns: number): LogPattern[] {
-    const byKey = new Map<string, LogPattern>();
+    const byKey = new Map<string, Omit<LogPattern, 'maskedSample'>>();
 
     for (const log of logs) {
       const template = this.normalize(log.message);
@@ -82,6 +99,10 @@ export class LogPreprocessor {
         const severityDiff = (LEVEL_SEVERITY[b.level] ?? 0) - (LEVEL_SEVERITY[a.level] ?? 0);
         return severityDiff !== 0 ? severityDiff : b.count - a.count;
       })
-      .slice(0, maxPatterns);
+      .slice(0, maxPatterns)
+      .map((pattern) => ({
+        ...pattern,
+        maskedSample: this.maskSensitive(pattern.sampleMessages[0] ?? pattern.template),
+      }));
   }
 }

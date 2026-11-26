@@ -24,6 +24,7 @@ function buildPattern(overrides: Partial<LogPattern> = {}): LogPattern {
     firstSeen: new Date('2026-01-01T00:00:00.000Z'),
     lastSeen: new Date('2026-01-01T12:00:00.000Z'),
     sampleMessages: ['order 1 failed'],
+    maskedSample: 'order <num> failed',
     ...overrides,
   };
 }

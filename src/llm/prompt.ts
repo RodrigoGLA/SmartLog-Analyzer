@@ -26,7 +26,7 @@ export function buildPrompt(input: LlmAnalysisInput): string {
 
   const patterns = input.patterns
     .map((pattern, index) => {
-      const sample = pattern.sampleMessages[0] ?? pattern.template;
+      const sample = pattern.maskedSample;
       return (
         `${index + 1}. [${pattern.level}] servicio="${pattern.serviceName}" (id=${pattern.serviceId}) ` +
         `x${pattern.count}, primera=${pattern.firstSeen.toISOString()}, última=${pattern.lastSeen.toISOString()}\n` +

@@ -38,6 +38,21 @@ describe('LogPreprocessor.normalize', () => {
   });
 });
 
+describe('LogPreprocessor.maskSensitive', () => {
+  const preprocessor = new LogPreprocessor();
+
+  it('masks emails, card numbers and long tokens', () => {
+    expect(preprocessor.maskSensitive('user user@example.com charged card 4111-1111-1111-1111')).toBe(
+      'user <email> charged card <card>',
+    );
+    expect(preprocessor.maskSensitive('session token a1b2c3d4e5f60708')).toBe('session token <token>');
+  });
+
+  it('leaves plain numbers and words untouched (unlike normalize)', () => {
+    expect(preprocessor.maskSensitive('order 42 retried 3 times')).toBe('order 42 retried 3 times');
+  });
+});
+
 describe('LogPreprocessor.buildPatterns', () => {
   const preprocessor = new LogPreprocessor();
 
@@ -106,5 +121,14 @@ describe('LogPreprocessor.buildPatterns', () => {
     const patterns = preprocessor.buildPatterns(logs, 50);
 
     expect(patterns[0].sampleMessages).toHaveLength(3);
+  });
+
+  it('masks sensitive data in maskedSample while keeping it out of sampleMessages', () => {
+    const logs = [log({ message: 'payment failed for user@example.com, card 4111-1111-1111-1111' })];
+
+    const patterns = preprocessor.buildPatterns(logs, 50);
+
+    expect(patterns[0].sampleMessages[0]).toBe('payment failed for user@example.com, card 4111-1111-1111-1111');
+    expect(patterns[0].maskedSample).toBe('payment failed for <email>, card <card>');
   });
 });
