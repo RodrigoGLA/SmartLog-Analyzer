@@ -546,3 +546,41 @@ Por cada etapa: qué se pidió, qué aportó la IA, y qué se corrigió, rechaz�
 - **Pendiente de revisar**: ninguno. Quedan solo los extras opcionales "si hay tiempo" listados en
   `CLAUDE.md` (bucketing por intervalo en `/logs/stats`, Makefile, logging estructurado, ingesta
   por lotes) — ninguno bloquea la entrega.
+
+### 2026-11-26 — Devolución de la entrevista: fix real + documentación de lo pendiente
+
+- **Pedido**: Abstracta pausó la búsqueda (motivo organizacional, no por el perfil ni la entrega —
+  aclarado explícitamente en el mail) y mandó una devolución técnica igual. Dos puntos de mejora:
+  (1) la documentación describe protecciones (enmascarar datos sensibles) que no están reflejadas
+  en el código, y (2) robustez del worker — reintentos ante fallas del proveedor, análisis que
+  pueden quedar en `processing`, lectura de logs sin tope. Se pidió verificar cada punto contra el
+  código real (no asumir que la devolución tiene razón sin comprobarlo) y arreglar ya el primero;
+  los tres del segundo quedan documentados para implementar después, sin apuro.
+- **Aporte**: se confirmó el punto (1) leyendo `log-preprocessor.ts` y `prompt.ts` juntos:
+  `normalize()` enmascaraba el `template` (para agrupar), pero `sampleMessages` — el "ejemplo" que
+  efectivamente viaja en el prompt al LLM — guardaba el mensaje original sin tocar. Se agregó
+  `LogPreprocessor.maskSensitive()` (máscara angosta: solo emails, tokens largos y números de
+  tarjeta — lo que la documentación promete por privacidad, no la normalización completa que usa
+  `template` para agrupar) y un campo nuevo `LogPattern.maskedSample`, que es lo único que
+  `prompt.ts` usa ahora. 4 tests nuevos (`log-preprocessor.spec.ts` ×3, `prompt.spec.ts` ×1)
+  cubriendo el caso que se rompía: un mensaje con email/tarjeta real, confirmando que
+  `maskedSample` lo enmascara y el prompt final nunca contiene el dato crudo. Se verificaron
+  también los otros 2 puntos de la devolución contra el código real antes de documentarlos:
+  `mapDomainError` trata cualquier `LlmProviderError` (incluido un 503 transitorio, confirmado real
+  en la entrada del 2026-11-04 de este mismo archivo) como terminal sin reintento; el guard de
+  idempotencia de `handleJob` no cubre el caso de que pg-boss agote sus 3 reintentos (ya había
+  quedado anotado como pregunta abierta, también en la entrada del 2026-11-04, y nunca se
+  retomó); y `findManyForAnalysis` no tiene `take`, carga todo el rango a memoria antes de agrupar.
+- **Corregido**: la alternativa obvia para el punto (1) — aplicar `normalize()` también a
+  `sampleMessages` — se descartó: como `normalize()` enmascara también UUIDs/números genéricos,
+  dos mensajes que ya comparten `template` (por diseño) quedarían idénticos entre sí al
+  normalizarlos, y el propósito de guardar hasta 3 ejemplos distintos por patrón (textura real para
+  el LLM) desaparecería. La máscara angosta nueva resuelve la privacidad sin ese efecto colateral.
+- **Decisión propia**: documentada como decisión #31 en `ARCHITECTURE.md`. Los tres puntos de
+  robustez del worker (retry con backoff + circuit breaker para fallas transitorias del proveedor;
+  dead letter queue de pg-boss, verificada contra `node_modules/pg-boss/dist/types.d.ts`, para los
+  análisis que pg-boss termina dando por perdidos; tope + orden explícito en `findManyForAnalysis`)
+  se documentaron en `ARCHITECTURE.md` §8 como diseño ya decidido, sin implementar todavía —
+  a propósito, para retomarlos cuando haya tiempo libre sin tener que volver a pensarlos desde cero.
+- **Pendiente de revisar**: los tres puntos de robustez del worker, documentados pero no
+  implementados (ver `ARCHITECTURE.md` §8, sección "Robustez del worker — pendiente").
